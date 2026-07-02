@@ -12,8 +12,8 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   bool _isLoading;
 
   FakeAuthProvider({User? user, bool isLoading = false})
-      : _user = user,
-        _isLoading = isLoading;
+    : _user = user,
+      _isLoading = isLoading;
 
   @override
   User? get user => _user;
@@ -41,6 +41,17 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
 
   @override
   Future<void> refreshUser() async {}
+
+  @override
+  void applyFakeTopUp(int amount) {
+    final current = _user;
+    if (current == null) return;
+    _user = current.copyWith(
+      walletBalance: current.walletBalance + amount,
+      totalTopUp: current.totalTopUp + amount,
+    );
+    notifyListeners();
+  }
 
   @override
   Future<void> logout() async {

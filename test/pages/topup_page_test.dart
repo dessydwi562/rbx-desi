@@ -1,22 +1,46 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:rbx_mobile_apps/auth/auth_service.dart';
 import 'package:rbx_mobile_apps/models/user.dart';
-import 'package:rbx_mobile_apps/providers/auth_provider.dart';
-import 'package:rbx_mobile_apps/services/topup_service.dart';
-import 'package:rbx_mobile_apps/services/user_service.dart';
+import 'package:rbx_mobile_apps/pages/dashboard_page.dart';
 import 'package:rbx_mobile_apps/pages/topup_page.dart';
+import 'package:rbx_mobile_apps/providers/auth_provider.dart';
+import 'package:rbx_mobile_apps/services/license_service.dart';
+import 'package:rbx_mobile_apps/services/user_service.dart';
 
-/// A testable AuthProvider with injectable user data.
+class _CannedAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromBytes(
+      utf8.encode(jsonEncode({'licenses': []})),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   User? _user;
   bool _isLoading;
 
   FakeAuthProvider({User? user, bool isLoading = false})
-      : _user = user,
-        _isLoading = isLoading;
+    : _user = user,
+      _isLoading = isLoading;
 
   @override
   User? get user => _user;
@@ -46,6 +70,17 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   Future<void> refreshUser() async {}
 
   @override
+  void applyFakeTopUp(int amount) {
+    final current = _user;
+    if (current == null) return;
+    _user = current.copyWith(
+      walletBalance: current.walletBalance + amount,
+      totalTopUp: current.totalTopUp + amount,
+    );
+    notifyListeners();
+  }
+
+  @override
   Future<void> logout() async {
     _user = null;
     notifyListeners();
@@ -73,15 +108,36 @@ User _createTestUser() {
 }
 
 Widget _wrap(Widget child, {required FakeAuthProvider provider}) {
-  final dio = Dio();
   return MaterialApp(
-    home: MultiProvider(
-      providers: [
-        ChangeNotifierProvider<AuthProvider>.value(value: provider),
-        Provider<TopUpService>.value(value: TopUpService(dio: dio)),
-      ],
+    home: ChangeNotifierProvider<AuthProvider>.value(
+      value: provider,
       child: Scaffold(body: child),
     ),
+  );
+}
+
+Widget _wrapRouter({required FakeAuthProvider provider}) {
+  final dio = Dio()..httpClientAdapter = _CannedAdapter();
+  final router = GoRouter(
+    initialLocation: '/topup',
+    routes: [
+      GoRoute(
+        path: '/dashboard',
+        builder: (_, __) => const Scaffold(body: DashboardPage()),
+      ),
+      GoRoute(
+        path: '/topup',
+        builder: (_, __) => const Scaffold(body: TopUpPage()),
+      ),
+    ],
+  );
+
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<AuthProvider>.value(value: provider),
+      Provider<LicenseService>.value(value: LicenseService(dio: dio)),
+    ],
+    child: MaterialApp.router(routerConfig: router),
   );
 }
 
@@ -93,7 +149,7 @@ void main() {
       await tester.pumpWidget(_wrap(const TopUpPage(), provider: provider));
 
       expect(find.text('TOP UP'), findsOneWidget);
-      expect(find.text('Isi saldo dengan QRIS'), findsOneWidget);
+      expect(find.text('Top up via QRIS'), findsOneWidget);
       expect(find.textContaining('50.000'), findsWidgets);
     });
 
@@ -102,9 +158,9 @@ void main() {
 
       await tester.pumpWidget(_wrap(const TopUpPage(), provider: provider));
 
-      expect(find.text('Nominal top up'), findsOneWidget);
-      expect(find.text('Pilih nominal'), findsOneWidget);
-      expect(find.text('Lanjut ke QRIS'), findsOneWidget);
+      expect(find.text('Top-up amount'), findsOneWidget);
+      expect(find.text('Quick amounts'), findsOneWidget);
+      expect(find.text('Continue to QRIS'), findsOneWidget);
 
       expect(find.textContaining('10.000'), findsWidgets);
       expect(find.textContaining('25.000'), findsWidgets);
@@ -119,14 +175,13 @@ void main() {
 
       await tester.pumpWidget(_wrap(const TopUpPage(), provider: provider));
 
-      final textField = find.byType(TextField);
-      await tester.enterText(textField, '500');
+      await tester.enterText(find.byType(TextField), '500');
       await tester.pump();
 
-      await tester.tap(find.text('Lanjut ke QRIS'));
+      await tester.tap(find.text('Continue to QRIS'));
       await tester.pump();
 
-      expect(find.text('Minimal top up Rp 1.000.'), findsOneWidget);
+      expect(find.text('Minimum top up is Rp 1,000.'), findsOneWidget);
     });
 
     testWidgets('shows error when amount exceeds maximum', (tester) async {
@@ -134,14 +189,44 @@ void main() {
 
       await tester.pumpWidget(_wrap(const TopUpPage(), provider: provider));
 
-      final textField = find.byType(TextField);
-      await tester.enterText(textField, '600000');
+      await tester.enterText(find.byType(TextField), '600000');
       await tester.pump();
 
-      await tester.tap(find.text('Lanjut ke QRIS'));
+      await tester.tap(find.text('Continue to QRIS'));
       await tester.pump();
 
-      expect(find.text('Maksimal QRIS Rp 500.000.'), findsOneWidget);
+      expect(find.text('Maximum QRIS amount is Rp 500,000.'), findsOneWidget);
+    });
+
+    testWidgets('fake QR flow credits balance and returns to dashboard', (
+      tester,
+    ) async {
+      final provider = FakeAuthProvider(user: _createTestUser());
+
+      await tester.pumpWidget(_wrapRouter(provider: provider));
+
+      await tester.enterText(find.byType(TextField), '25000');
+      await tester.tap(find.text('Continue to QRIS'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Preparing QRIS payment...'), findsOneWidget);
+      expect(find.text('Scan QR Code'), findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.text('Scan QR Code'), findsOneWidget);
+      expect(find.text('Awaiting payment'), findsOneWidget);
+      expect(find.text('I Already Paid'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('I Already Paid'));
+      await tester.tap(find.text('I Already Paid'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hello, Test User!'), findsOneWidget);
+      expect(find.textContaining('75.000'), findsWidgets);
+      expect(provider.user?.walletBalance, 75000);
+      expect(provider.user?.totalTopUp, 125000);
     });
 
     testWidgets('shows loading when user is null', (tester) async {

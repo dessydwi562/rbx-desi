@@ -13,8 +13,8 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   bool _isLoading;
 
   FakeAuthProvider({User? user, bool isLoading = false})
-      : _user = user,
-        _isLoading = isLoading;
+    : _user = user,
+      _isLoading = isLoading;
 
   @override
   User? get user => _user;
@@ -42,6 +42,17 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
 
   @override
   Future<void> refreshUser() async {}
+
+  @override
+  void applyFakeTopUp(int amount) {
+    final current = _user;
+    if (current == null) return;
+    _user = current.copyWith(
+      walletBalance: current.walletBalance + amount,
+      totalTopUp: current.totalTopUp + amount,
+    );
+    notifyListeners();
+  }
 
   @override
   Future<void> logout() async {
@@ -120,14 +131,19 @@ void main() {
       expect(find.text('Roblox User ID'), findsOneWidget);
     });
 
-    testWidgets('shows connected status when robloxUserId exists', (tester) async {
+    testWidgets('shows connected status when robloxUserId exists', (
+      tester,
+    ) async {
       final provider = FakeAuthProvider(
         user: _createTestUser(robloxUserId: '987654321'),
       );
 
       await tester.pumpWidget(_wrap(const ProfilePage(), provider: provider));
 
-      expect(find.textContaining('Roblox ID tersambung: 987654321'), findsOneWidget);
+      expect(
+        find.textContaining('Roblox ID linked: 987654321'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('shows wallet summary', (tester) async {

@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../core/theme.dart';
-import '../models/product.dart';
+import '../data/dummy_products.dart';
 import '../providers/auth_provider.dart';
 import '../services/license_service.dart';
 import '../widgets/panel_card.dart';
@@ -14,71 +14,6 @@ final _rupiahFormat = NumberFormat.currency(
   symbol: 'Rp ',
   decimalDigits: 0,
 );
-
-/// Dummy products shaped exactly like the `GET /products` response.
-/// Swap this for a real `ProductService.fetchProducts()` call later —
-/// the JSON shape matches so `Product.fromJson` stays unchanged.
-final List<Product> _dummyProducts = <Map<String, dynamic>>[
-  {
-    'id': 'clx4prod1',
-    'name': 'UI System Pro',
-    'slug': 'ui-system-pro',
-    'shortDesc': 'Professional UI framework for Roblox games',
-    'thumbnail': '/images/ui-system-pro.png',
-    'pricePersonal': 50000,
-    'priceCommercial': 150000,
-    'priceEnterprise': 500000,
-    'featured': true,
-    'version': '1.2.0',
-    'tags': ['ui', 'framework', 'professional'],
-    'category': {'id': 'clx4cat1', 'name': 'UI Systems', 'slug': 'ui-systems'},
-    'image': '/images/ui-system-pro.png',
-    'soldCount': 42,
-    'createdAt': '2026-05-01T10:00:00.000Z',
-  },
-  {
-    'id': 'clx4prod2',
-    'name': 'Anti-Cheat Kit',
-    'slug': 'anti-cheat-kit',
-    'shortDesc': 'Server-side exploit detection and mitigation',
-    'thumbnail': '/images/anti-cheat.png',
-    'pricePersonal': 75000,
-    'priceCommercial': 200000,
-    'priceEnterprise': 600000,
-    'featured': false,
-    'version': '2.0.1',
-    'tags': ['security', 'anti-cheat'],
-    'category': {
-      'id': 'clx4cat2',
-      'name': 'Utility Scripts',
-      'slug': 'utility-scripts',
-    },
-    'image': '/images/anti-cheat.png',
-    'soldCount': 128,
-    'createdAt': '2026-04-20T10:00:00.000Z',
-  },
-  {
-    'id': 'clx4prod3',
-    'name': 'DataStore Manager',
-    'slug': 'datastore-manager',
-    'shortDesc': 'Reliable save system with caching and retries',
-    'thumbnail': '/images/datastore.png',
-    'pricePersonal': 35000,
-    'priceCommercial': 100000,
-    'priceEnterprise': 350000,
-    'featured': true,
-    'version': '3.4.0',
-    'tags': ['data', 'utility'],
-    'category': {
-      'id': 'clx4cat2',
-      'name': 'Utility Scripts',
-      'slug': 'utility-scripts',
-    },
-    'image': '/images/datastore.png',
-    'soldCount': 87,
-    'createdAt': '2026-05-10T10:00:00.000Z',
-  },
-].map(Product.fromJson).toList();
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -120,8 +55,7 @@ class _DashboardPageState extends State<DashboardPage> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final activeLicenses =
-        _licenses.where((l) => l.status == 'ACTIVE').length;
+    final activeLicenses = _licenses.where((l) => l.status == 'ACTIVE').length;
     final freeUsed = user.freeAudio?.usedToday ?? 0;
     final freeLimit = user.freeAudio?.dailyLimit ?? 3;
 
@@ -132,8 +66,7 @@ class _DashboardPageState extends State<DashboardPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header
-            Text('DASHBOARD',
-                style: Theme.of(context).textTheme.labelSmall),
+            Text('DASHBOARD', style: Theme.of(context).textTheme.labelSmall),
             const SizedBox(height: 8),
             Text(
               'Hello, ${user.displayName ?? user.fullName ?? 'User'}!',
@@ -214,9 +147,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         ],
                       ),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: Colors.white.withOpacity(0.1),
-                      ),
+                      border: Border.all(color: Colors.white.withOpacity(0.1)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,9 +270,13 @@ class _DashboardPageState extends State<DashboardPage> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
-                      value: freeLimit > 0 ? (freeUsed / freeLimit).clamp(0.0, 1.0) : 0,
+                      value: freeLimit > 0
+                          ? (freeUsed / freeLimit).clamp(0.0, 1.0)
+                          : 0,
                       backgroundColor: Colors.white.withOpacity(0.1),
-                      valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.violet),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppTheme.violet,
+                      ),
                       minHeight: 8,
                     ),
                   ),
@@ -465,21 +400,24 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
                 Text(
                   'Coming soon',
-                  style: TextStyle(
-                    color: AppTheme.textMuted,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                 ),
               ],
             ),
             const SizedBox(height: 12),
             SizedBox(
-              height: 230,
+              height: 240,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: _dummyProducts.length,
+                itemCount: dummyProducts.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (_, i) => ProductCard(product: _dummyProducts[i]),
+                itemBuilder: (_, i) {
+                  final product = dummyProducts[i];
+                  return ProductCard(
+                    product: product,
+                    onTap: () => context.go('/products/${product.slug}'),
+                  );
+                },
               ),
             ),
           ],

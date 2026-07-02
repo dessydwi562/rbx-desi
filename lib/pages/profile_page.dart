@@ -46,11 +46,11 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _saveRobloxId() async {
     final value = _robloxIdController.text.trim();
     if (value.isEmpty) {
-      setState(() => _error = 'Roblox User ID tidak boleh kosong');
+      setState(() => _error = 'Roblox User ID cannot be empty');
       return;
     }
     if (!RegExp(r'^\d+$').hasMatch(value)) {
-      setState(() => _error = 'Roblox User ID harus berupa angka');
+      setState(() => _error = 'Roblox User ID must be numeric');
       return;
     }
 

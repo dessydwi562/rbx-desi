@@ -91,6 +91,42 @@ void main() {
     });
   });
 
+  group('User.copyWith', () {
+    test('overrides wallet and total top up while preserving other fields', () {
+      final user = User.fromJson({
+        'id': 'user-1',
+        'publicId': 'ACC-1',
+        'email': 'test@example.com',
+        'displayName': 'Test User',
+        'role': 'USER',
+        'walletBalance': 50000,
+        'totalTopUp': 100000,
+        'totalSpent': 25000,
+        'robloxUserId': '123456789',
+        'freeAudio': {
+          'dateKey': '2026-06-19',
+          'usedToday': 1,
+          'dailyLimit': 3,
+          'paidAudioCost': 2000,
+        },
+        'providers': ['DISCORD'],
+      });
+
+      final updated = user.copyWith(walletBalance: 75000, totalTopUp: 125000);
+
+      expect(updated.id, 'user-1');
+      expect(updated.publicId, 'ACC-1');
+      expect(updated.email, 'test@example.com');
+      expect(updated.displayName, 'Test User');
+      expect(updated.walletBalance, 75000);
+      expect(updated.totalTopUp, 125000);
+      expect(updated.totalSpent, 25000);
+      expect(updated.robloxUserId, '123456789');
+      expect(updated.freeAudio?.usedToday, 1);
+      expect(updated.providers, ['DISCORD']);
+    });
+  });
+
   group('FreeAudio model', () {
     test('fromJson parses correctly', () {
       final json = {

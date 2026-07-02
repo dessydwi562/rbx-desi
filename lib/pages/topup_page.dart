@@ -1,12 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
 import '../core/theme.dart';
 import '../providers/auth_provider.dart';
-import '../services/topup_service.dart';
-import '../widgets/panel_card.dart';
 import '../widgets/gradient_button.dart';
+import '../widgets/panel_card.dart';
 
 final _rupiahFormat = NumberFormat.currency(
   locale: 'id_ID',
@@ -26,71 +28,25 @@ class TopUpPage extends StatefulWidget {
 }
 
 class _TopUpPageState extends State<TopUpPage> {
-  late final TopUpService _topUpService = context.read<TopUpService>();
-  final TextEditingController _amountController = TextEditingController(text: '10000');
+  final TextEditingController _amountController = TextEditingController(
+    text: '10000',
+  );
 
   TopUpStep _step = TopUpStep.input;
   String? _error;
 
-  // Order state
   String? _orderId;
-  String? _qrisImageUrl;
   int _orderAmount = 0;
   String? _expiresAt;
 
-  // Polling
-  Timer? _pollingTimer;
-  DateTime? _pollingStart;
-  static const _pollingInterval = Duration(seconds: 3);
-  static const _pollingTimeout = Duration(minutes: 5);
-
-  // Countdown
   Timer? _countdownTimer;
   String _countdown = '';
 
   @override
   void dispose() {
-    _pollingTimer?.cancel();
     _countdownTimer?.cancel();
     _amountController.dispose();
     super.dispose();
-  }
-
-  void _startPolling(String reference) {
-    setState(() => _step = TopUpStep.qris);
-    _pollingStart = DateTime.now();
-
-    _pollingTimer = Timer.periodic(_pollingInterval, (_) async {
-      try {
-        final status = await _topUpService.getStatus(reference);
-
-        if (status.paid || status.status == 'COMPLETED') {
-          _pollingTimer?.cancel();
-          setState(() => _step = TopUpStep.success);
-          if (mounted) {
-            context.read<AuthProvider>().refreshUser();
-          }
-          return;
-        }
-
-        if (status.status == 'FAILED' || status.status == 'CANCELED') {
-          _pollingTimer?.cancel();
-          setState(() {
-            _step = TopUpStep.failed;
-            _error = 'Payment failed or was canceled.';
-          });
-          return;
-        }
-
-        // Check timeout
-        if (DateTime.now().difference(_pollingStart!) > _pollingTimeout) {
-          _pollingTimer?.cancel();
-          setState(() => _step = TopUpStep.timeout);
-        }
-      } catch (_) {
-        // Ignore polling errors, keep trying
-      }
-    });
   }
 
   void _startCountdown() {
@@ -109,7 +65,9 @@ class _TopUpPageState extends State<TopUpPage> {
 
       final minutes = diff.inMinutes;
       final seconds = diff.inSeconds % 60;
-      setState(() => _countdown = '$minutes:${seconds.toString().padLeft(2, '0')}');
+      setState(
+        () => _countdown = '$minutes:${seconds.toString().padLeft(2, '0')}',
+      );
     });
   }
 
@@ -127,42 +85,40 @@ class _TopUpPageState extends State<TopUpPage> {
     }
 
     setState(() => _step = TopUpStep.processing);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (!mounted) return;
 
-    try {
-      final user = context.read<AuthProvider>().user;
-      final result = await _topUpService.createTopUp(
-        amount: amount,
-        customerName: user?.displayName ?? user?.fullName,
-        customerEmail: user?.email,
-      );
+    final now = DateTime.now();
+    setState(() {
+      _orderId = 'QRIS-${now.millisecondsSinceEpoch}';
+      _orderAmount = amount;
+      _expiresAt = now.add(const Duration(minutes: 5)).toIso8601String();
+      _step = TopUpStep.qris;
+    });
+    _startCountdown();
+  }
 
-      setState(() {
-        _orderId = result.orderId;
-        _qrisImageUrl = result.qrisImageUrl;
-        _orderAmount = result.amount;
-        _expiresAt = result.expiresAt;
-      });
-
-      if (result.qrisImageUrl != null) {
-        _startPolling(result.orderId);
-        _startCountdown();
-      }
-    } catch (e) {
+  void _handlePaid() {
+    final authProvider = context.read<AuthProvider>();
+    if (authProvider.user == null) {
       setState(() {
         _step = TopUpStep.input;
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = 'Please log in again before topping up.';
       });
+      return;
     }
+
+    _countdownTimer?.cancel();
+    authProvider.applyFakeTopUp(_orderAmount);
+    context.go('/dashboard');
   }
 
   void _handleReset() {
-    _pollingTimer?.cancel();
     _countdownTimer?.cancel();
     setState(() {
       _step = TopUpStep.input;
       _error = null;
       _orderId = null;
-      _qrisImageUrl = null;
       _orderAmount = 0;
       _expiresAt = null;
       _countdown = '';
@@ -183,7 +139,6 @@ class _TopUpPageState extends State<TopUpPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
             Text('TOP UP', style: Theme.of(context).textTheme.labelSmall),
             const SizedBox(height: 8),
             Text(
@@ -196,8 +151,6 @@ class _TopUpPageState extends State<TopUpPage> {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
-
-            // Current balance
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
@@ -210,7 +163,10 @@ class _TopUpPageState extends State<TopUpPage> {
                 children: [
                   Text(
                     'Current balance: ',
-                    style: TextStyle(color: AppTheme.textTertiary, fontSize: 13),
+                    style: TextStyle(
+                      color: AppTheme.textTertiary,
+                      fontSize: 13,
+                    ),
                   ),
                   Text(
                     _rupiahFormat.format(user.walletBalance),
@@ -224,8 +180,6 @@ class _TopUpPageState extends State<TopUpPage> {
               ),
             ),
             const SizedBox(height: 24),
-
-            // Step content
             _buildStepContent(),
           ],
         ),
@@ -277,14 +231,20 @@ class _TopUpPageState extends State<TopUpPage> {
                   children: [
                     Text(
                       'Rp',
-                      style: TextStyle(color: AppTheme.textTertiary, fontSize: 14),
+                      style: TextStyle(
+                        color: AppTheme.textTertiary,
+                        fontSize: 14,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: TextField(
                         controller: _amountController,
                         keyboardType: TextInputType.number,
-                        style: const TextStyle(color: Colors.white, fontSize: 18),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                        ),
                         decoration: const InputDecoration(
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -296,7 +256,9 @@ class _TopUpPageState extends State<TopUpPage> {
                           if (cleaned != v) {
                             _amountController.value = TextEditingValue(
                               text: cleaned,
-                              selection: TextSelection.collapsed(offset: cleaned.length),
+                              selection: TextSelection.collapsed(
+                                offset: cleaned.length,
+                              ),
                             );
                           }
                         },
@@ -311,8 +273,6 @@ class _TopUpPageState extends State<TopUpPage> {
                 style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
               ),
               const SizedBox(height: 16),
-
-              // Quick amounts
               const Text(
                 'Quick amounts',
                 style: TextStyle(
@@ -328,9 +288,13 @@ class _TopUpPageState extends State<TopUpPage> {
                 children: _quickAmounts.map((qa) {
                   final isSelected = _amountController.text == qa.toString();
                   return GestureDetector(
-                    onTap: () => setState(() => _amountController.text = qa.toString()),
+                    onTap: () =>
+                        setState(() => _amountController.text = qa.toString()),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: isSelected
                             ? AppTheme.violet.withOpacity(0.2)
@@ -345,7 +309,9 @@ class _TopUpPageState extends State<TopUpPage> {
                       child: Text(
                         _rupiahFormat.format(qa),
                         style: TextStyle(
-                          color: isSelected ? Colors.white : AppTheme.textSecondary,
+                          color: isSelected
+                              ? Colors.white
+                              : AppTheme.textSecondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -354,12 +320,13 @@ class _TopUpPageState extends State<TopUpPage> {
                   );
                 }).toList(),
               ),
-
               if (_error != null) ...[
                 const SizedBox(height: 12),
-                Text(_error!, style: const TextStyle(color: AppTheme.rose, fontSize: 13)),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: AppTheme.rose, fontSize: 13),
+                ),
               ],
-
               const SizedBox(height: 20),
               GradientButton(
                 text: 'Continue to QRIS',
@@ -387,8 +354,12 @@ class _TopUpPageState extends State<TopUpPage> {
           ),
           const SizedBox(height: 24),
           const Text(
-            'Creating payment...',
-            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+            'Preparing QRIS payment...',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -403,13 +374,16 @@ class _TopUpPageState extends State<TopUpPage> {
   Widget _buildQrisStep() {
     return Column(
       children: [
-        // QR Code
         PanelCard(
           child: Column(
             children: [
               const Text(
                 'Scan QR Code',
-                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -417,41 +391,29 @@ class _TopUpPageState extends State<TopUpPage> {
                 style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 20),
-              if (_qrisImageUrl != null)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Image.network(
-                    _qrisImageUrl!,
-                    width: 220,
-                    height: 220,
-                    fit: BoxFit.contain,
-                    loadingBuilder: (_, child, progress) {
-                      if (progress == null) return child;
-                      return const SizedBox(
-                        height: 220,
-                        width: 220,
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    },
-                  ),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
                 ),
+                child: _FakeQrCode(seed: '${_orderId ?? 'QRIS'}:$_orderAmount'),
+              ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-
-        // Status panel
         PanelCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
                 'Payment Details',
-                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 16),
               Container(
@@ -463,18 +425,29 @@ class _TopUpPageState extends State<TopUpPage> {
                 ),
                 child: Column(
                   children: [
-                    _DetailRow(label: 'Amount', value: _rupiahFormat.format(_orderAmount)),
+                    _DetailRow(
+                      label: 'Amount',
+                      value: _rupiahFormat.format(_orderAmount),
+                    ),
+                    const SizedBox(height: 12),
+                    _DetailRow(label: 'Order ID', value: _orderId ?? '-'),
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Status', style: TextStyle(color: AppTheme.textTertiary, fontSize: 13)),
+                        Text(
+                          'Status',
+                          style: TextStyle(
+                            color: AppTheme.textTertiary,
+                            fontSize: 13,
+                          ),
+                        ),
                         Row(
                           children: [
                             Container(
                               width: 8,
                               height: 8,
-                              decoration: BoxDecoration(
+                              decoration: const BoxDecoration(
                                 color: AppTheme.amber,
                                 shape: BoxShape.circle,
                               ),
@@ -482,7 +455,11 @@ class _TopUpPageState extends State<TopUpPage> {
                             const SizedBox(width: 6),
                             const Text(
                               'Awaiting payment',
-                              style: TextStyle(color: AppTheme.amber, fontSize: 13, fontWeight: FontWeight.w500),
+                              style: TextStyle(
+                                color: AppTheme.amber,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ],
                         ),
@@ -496,8 +473,6 @@ class _TopUpPageState extends State<TopUpPage> {
                 ),
               ),
               const SizedBox(height: 16),
-
-              // Polling indicator
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -507,24 +482,24 @@ class _TopUpPageState extends State<TopUpPage> {
                 ),
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppTheme.violet.withOpacity(0.6),
-                      ),
+                    Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: AppTheme.violet.withOpacity(0.8),
+                      size: 20,
                     ),
                     const SizedBox(width: 12),
-                    const Text(
-                      'Checking payment status...',
-                      style: TextStyle(color: AppTheme.violet, fontSize: 13),
+                    const Expanded(
+                      child: Text(
+                        'Complete the payment in your e-wallet or mobile banking app.',
+                        style: TextStyle(color: AppTheme.violet, fontSize: 13),
+                      ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 16),
-
+              GradientButton(text: 'I Already Paid', onPressed: _handlePaid),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
@@ -538,7 +513,10 @@ class _TopUpPageState extends State<TopUpPage> {
                   ),
                   child: const Text(
                     'Cancel & Go Back',
-                    style: TextStyle(color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -562,12 +540,20 @@ class _TopUpPageState extends State<TopUpPage> {
               color: AppTheme.emerald.withOpacity(0.2),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.check_rounded, color: AppTheme.emerald, size: 32),
+            child: const Icon(
+              Icons.check_rounded,
+              color: AppTheme.emerald,
+              size: 32,
+            ),
           ),
           const SizedBox(height: 20),
           const Text(
             'Top Up Successful!',
-            style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -584,11 +570,18 @@ class _TopUpPageState extends State<TopUpPage> {
             ),
             child: Column(
               children: [
-                Text('New balance:', style: TextStyle(color: AppTheme.textTertiary, fontSize: 13)),
+                Text(
+                  'New balance:',
+                  style: TextStyle(color: AppTheme.textTertiary, fontSize: 13),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   _rupiahFormat.format(user?.walletBalance ?? 0),
-                  style: const TextStyle(color: AppTheme.emerald, fontSize: 24, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: AppTheme.emerald,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
@@ -612,12 +605,20 @@ class _TopUpPageState extends State<TopUpPage> {
               color: AppTheme.rose.withOpacity(0.2),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.close_rounded, color: AppTheme.rose, size: 32),
+            child: const Icon(
+              Icons.close_rounded,
+              color: AppTheme.rose,
+              size: 32,
+            ),
           ),
           const SizedBox(height: 20),
           const Text(
             'Payment Failed',
-            style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -644,45 +645,125 @@ class _TopUpPageState extends State<TopUpPage> {
               color: AppTheme.amber.withOpacity(0.2),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.schedule_rounded, color: AppTheme.amber, size: 32),
+            child: const Icon(
+              Icons.schedule_rounded,
+              color: AppTheme.amber,
+              size: 32,
+            ),
           ),
           const SizedBox(height: 20),
           const Text(
             'Not Yet Paid',
-            style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Payment was not detected within 5 minutes. If you have already paid, your balance will be credited automatically.',
+            'Payment was not detected within 5 minutes. Please create a new payment.',
             style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    if (_orderId != null) _startPolling(_orderId!);
-                  },
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: Colors.white.withOpacity(0.1)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(50),
-                    ),
-                  ),
-                  child: const Text(
-                    'Check Again',
-                    style: TextStyle(color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: GradientButton(text: 'Buat Baru', onPressed: _handleReset)),
-            ],
-          ),
+          GradientButton(text: 'Create New', onPressed: _handleReset),
         ],
+      ),
+    );
+  }
+}
+
+class _FakeQrCode extends StatelessWidget {
+  const _FakeQrCode({required this.seed});
+
+  final String seed;
+
+  static const int _size = 29;
+
+  int get _seedValue => seed.codeUnits.fold<int>(0, (sum, code) => sum + code);
+
+  bool _filled(int row, int col) {
+    final value = _seedValue;
+    final primary = (row * 17 + col * 31 + value) % 7;
+    final secondary = (row * col + value + row * 3) % 11;
+    return primary < 3 || secondary == 0;
+  }
+
+  bool _finder(int row, int col, int startRow, int startCol) {
+    final r = row - startRow;
+    final c = col - startCol;
+    if (r < 0 || c < 0 || r > 6 || c > 6) return false;
+    final border = r == 0 || c == 0 || r == 6 || c == 6;
+    final center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+    return border || center;
+  }
+
+  bool _separator(int row, int col, int startRow, int startCol) {
+    return row >= startRow - 1 &&
+        row <= startRow + 7 &&
+        col >= startCol - 1 &&
+        col <= startCol + 7 &&
+        !_finder(row, col, startRow, startCol);
+  }
+
+  bool _timing(int row, int col) {
+    return (row == 6 || col == 6) &&
+        row > 7 &&
+        col > 7 &&
+        row < _size - 8 &&
+        col < _size - 8;
+  }
+
+  bool _alignment(int row, int col) {
+    final r = row - 20;
+    final c = col - 20;
+    if (r < 0 || c < 0 || r > 4 || c > 4) return false;
+    return r == 0 || c == 0 || r == 4 || c == 4 || (r == 2 && c == 2);
+  }
+
+  bool _dark(int row, int col) {
+    final topLeftFinder = _finder(row, col, 0, 0);
+    final topRightFinder = _finder(row, col, 0, _size - 7);
+    final bottomLeftFinder = _finder(row, col, _size - 7, 0);
+    if (topLeftFinder || topRightFinder || bottomLeftFinder) return true;
+
+    final nearFinder =
+        _separator(row, col, 0, 0) ||
+        _separator(row, col, 0, _size - 7) ||
+        _separator(row, col, _size - 7, 0);
+    if (nearFinder) return false;
+
+    if (_timing(row, col)) return (row + col).isEven;
+    if (_alignment(row, col)) return true;
+
+    return _filled(row, col);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 220,
+      height: 220,
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(12),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: _size,
+        ),
+        itemCount: _size * _size,
+        itemBuilder: (_, index) {
+          final row = index ~/ _size;
+          final col = index % _size;
+          final filled = _dark(row, col);
+          return Container(
+            margin: const EdgeInsets.all(0.7),
+            decoration: BoxDecoration(
+              color: filled ? Colors.black : Colors.white,
+              borderRadius: BorderRadius.circular(1.2),
+            ),
+          );
+        },
       ),
     );
   }
@@ -699,8 +780,23 @@ class _DetailRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: TextStyle(color: AppTheme.textTertiary, fontSize: 13)),
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+        Text(
+          label,
+          style: TextStyle(color: AppTheme.textTertiary, fontSize: 13),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
       ],
     );
   }

@@ -4,6 +4,7 @@ import '../providers/auth_provider.dart';
 import '../pages/login_page.dart';
 import '../pages/dashboard_page.dart';
 import '../pages/profile_page.dart';
+import '../pages/product_detail_page.dart';
 import '../pages/topup_page.dart';
 import '../widgets/app_shell.dart';
 
@@ -32,10 +33,7 @@ GoRouter createRouter(AuthProvider authProvider) {
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginPage(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
       ShellRoute(
         navigatorKey: _shellNavigatorKey,
         builder: (context, state, child) => AppShell(child: child),
@@ -43,6 +41,11 @@ GoRouter createRouter(AuthProvider authProvider) {
           GoRoute(
             path: '/dashboard',
             builder: (context, state) => const DashboardPage(),
+          ),
+          GoRoute(
+            path: '/products/:slug',
+            builder: (context, state) =>
+                ProductDetailPage(slug: state.pathParameters['slug']!),
           ),
           GoRoute(
             path: '/topup',

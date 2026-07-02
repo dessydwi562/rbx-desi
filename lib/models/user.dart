@@ -58,6 +58,44 @@ class User {
     required this.providers,
   });
 
+  User copyWith({
+    String? id,
+    String? publicId,
+    String? email,
+    String? username,
+    String? fullName,
+    String? displayName,
+    String? avatarUrl,
+    String? lastLoginAt,
+    String? lastLoginProvider,
+    String? role,
+    int? walletBalance,
+    int? totalTopUp,
+    int? totalSpent,
+    String? robloxUserId,
+    FreeAudio? freeAudio,
+    List<String>? providers,
+  }) {
+    return User(
+      id: id ?? this.id,
+      publicId: publicId ?? this.publicId,
+      email: email ?? this.email,
+      username: username ?? this.username,
+      fullName: fullName ?? this.fullName,
+      displayName: displayName ?? this.displayName,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      lastLoginAt: lastLoginAt ?? this.lastLoginAt,
+      lastLoginProvider: lastLoginProvider ?? this.lastLoginProvider,
+      role: role ?? this.role,
+      walletBalance: walletBalance ?? this.walletBalance,
+      totalTopUp: totalTopUp ?? this.totalTopUp,
+      totalSpent: totalSpent ?? this.totalSpent,
+      robloxUserId: robloxUserId ?? this.robloxUserId,
+      freeAudio: freeAudio ?? this.freeAudio,
+      providers: providers ?? this.providers,
+    );
+  }
+
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
       id: json['id'] ?? '',

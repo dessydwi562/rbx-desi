@@ -4,13 +4,15 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:rbx_mobile_apps/auth/auth_service.dart';
 import 'package:rbx_mobile_apps/models/user.dart';
+import 'package:rbx_mobile_apps/pages/dashboard_page.dart';
+import 'package:rbx_mobile_apps/pages/product_detail_page.dart';
 import 'package:rbx_mobile_apps/providers/auth_provider.dart';
 import 'package:rbx_mobile_apps/services/license_service.dart';
 import 'package:rbx_mobile_apps/services/user_service.dart';
-import 'package:rbx_mobile_apps/pages/dashboard_page.dart';
 
 class _CannedAdapter implements HttpClientAdapter {
   @override
@@ -22,7 +24,9 @@ class _CannedAdapter implements HttpClientAdapter {
     return ResponseBody.fromBytes(
       utf8.encode(jsonEncode({'licenses': []})),
       200,
-      headers: {Headers.contentTypeHeader: ['application/json']},
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
     );
   }
 
@@ -35,8 +39,8 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   bool _isLoading;
 
   FakeAuthProvider({User? user, bool isLoading = false})
-      : _user = user,
-        _isLoading = isLoading;
+    : _user = user,
+      _isLoading = isLoading;
 
   @override
   User? get user => _user;
@@ -64,6 +68,17 @@ class FakeAuthProvider extends ChangeNotifier implements AuthProvider {
 
   @override
   Future<void> refreshUser() async {}
+
+  @override
+  void applyFakeTopUp(int amount) {
+    final current = _user;
+    if (current == null) return;
+    _user = current.copyWith(
+      walletBalance: current.walletBalance + amount,
+      totalTopUp: current.totalTopUp + amount,
+    );
+    notifyListeners();
+  }
 
   @override
   Future<void> logout() async {
@@ -110,6 +125,32 @@ Widget _wrap(Widget child, {required FakeAuthProvider provider}) {
   );
 }
 
+Widget _wrapWithRouter({required FakeAuthProvider provider}) {
+  final dio = Dio()..httpClientAdapter = _CannedAdapter();
+  final router = GoRouter(
+    initialLocation: '/dashboard',
+    routes: [
+      GoRoute(
+        path: '/dashboard',
+        builder: (_, __) => MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: provider),
+            Provider<LicenseService>.value(value: LicenseService(dio: dio)),
+          ],
+          child: const Scaffold(body: DashboardPage()),
+        ),
+      ),
+      GoRoute(
+        path: '/products/:slug',
+        builder: (_, state) =>
+            ProductDetailPage(slug: state.pathParameters['slug']!),
+      ),
+    ],
+  );
+
+  return MaterialApp.router(routerConfig: router);
+}
+
 void main() {
   group('DashboardPage', () {
     testWidgets('shows greeting with user display name', (tester) async {
@@ -118,8 +159,8 @@ void main() {
       await tester.pumpWidget(_wrap(const DashboardPage(), provider: provider));
       await tester.pumpAndSettle();
 
-      expect(find.text('Halo, Test User!'), findsOneWidget);
-      expect(find.text('Selamat datang kembali di RBX Royale.'), findsOneWidget);
+      expect(find.text('Hello, Test User!'), findsOneWidget);
+      expect(find.text('Welcome back to RBX Royale.'), findsOneWidget);
     });
 
     testWidgets('shows wallet balance formatted in Rupiah', (tester) async {
@@ -138,7 +179,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Audio Quota'), findsOneWidget);
-      expect(find.text('Free audio hari ini'), findsOneWidget);
+      expect(find.text('Free audio today'), findsOneWidget);
     });
 
     testWidgets('shows quick action buttons', (tester) async {
@@ -152,15 +193,33 @@ void main() {
       expect(find.text('Profile'), findsWidgets);
     });
 
+    testWidgets('tapping featured product opens product detail', (
+      tester,
+    ) async {
+      final provider = FakeAuthProvider(user: _createTestUser());
+
+      await tester.pumpWidget(_wrapWithRouter(provider: provider));
+      await tester.pumpAndSettle();
+
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -700),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('UI System Pro'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('License Pricing'), findsOneWidget);
+      expect(find.text('Buy Personal'), findsOneWidget);
+    });
+
     testWidgets('shows loading when user is null', (tester) async {
       final provider = FakeAuthProvider(user: null);
 
       await tester.pumpWidget(_wrap(const DashboardPage(), provider: provider));
-      // Don't pumpAndSettle — when user is null the page never calls
-      // _loadLicenses' setState so timers from initState may stay pending.
       await tester.pump();
 
       expect(find.byType(CircularProgressIndicator), findsAtLeastNWidgets(1));
-    }, skip: true); // page-level smoke test, covered by integration testing
+    }, skip: true);
   });
 }

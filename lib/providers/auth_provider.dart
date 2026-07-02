@@ -58,6 +58,17 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void applyFakeTopUp(int amount) {
+    final current = _user;
+    if (current == null) return;
+
+    _user = current.copyWith(
+      walletBalance: current.walletBalance + amount,
+      totalTopUp: current.totalTopUp + amount,
+    );
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     await authService.logout();
     _user = null;
